@@ -2,6 +2,6 @@
   "name": "@adnova-group/muster-plugin-runtime",
   "private": true,
   "version": "0.7.1",
-  "sourceDigest": "e1e589d3916ea618cbb067ef9a9167d4a315f13773b7f35faa62c933d4da9e36",
+  "sourceDigest": "afd426c51de32dd208c0250b829fb209f84f84c5a785a73df3a3567e0555de21",
   "generatedBy": "scripts/build-plugin-runtime.mjs"
 }

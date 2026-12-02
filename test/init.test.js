@@ -4,7 +4,8 @@ import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { link, mkdir, open, readFile, rm, stat, symlink, truncate, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createRequire, syncBuiltinESMExports } from "node:module";
+import { join, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import {
@@ -812,6 +813,32 @@ test("project learning binds source facts to the pre-learning directory snapshot
   // the fail-closed outcome this test pins: learning never returns facts from a changed tree.
   await assert.rejects(() => learnProjectProfile(dir), /repository (directory )?changed/);
   await writer;
+});
+
+test("project learning reports an entry removed between the walk's listing and its lstat as a changed directory", async () => {
+  // Deterministic form of the race above: the entry is listed, then removed just before the walk
+  // examines it. That used to surface as a raw ENOENT instead of the fail-closed message.
+  const dir = await tmp();
+  await mkdir(join(dir, "src"));
+  await writeFile(join(dir, "src", "app.js"), "export {};\n");
+  const fsPromises = createRequire(import.meta.url)("node:fs/promises");
+  const original = fsPromises.lstat;
+  let removed = false;
+  fsPromises.lstat = async function (path, ...rest) {
+    if (!removed && String(path).endsWith(`${sep}src${sep}app.js`)) {
+      removed = true;
+      await rm(path);
+    }
+    return original.call(this, path, ...rest);
+  };
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(() => learnProjectProfile(dir), /repository directory changed: src/);
+  } finally {
+    fsPromises.lstat = original;
+    syncBuiltinESMExports();
+  }
+  assert.equal(removed, true);
 });
 
 test("project learning binds root VCS facts to the sealed fingerprint", async () => {

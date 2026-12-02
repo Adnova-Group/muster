@@ -9,6 +9,12 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # A green leg takes 3-9 minutes. In August 2026 the Node 20 leg hung for 1h41m in a
+    # codex-release lock spin (fixed in 9ca7932) until someone cancelled it by hand. The per-test
+    # timeout in scripts/test.mjs names a hung test, but it cannot stop a hang outside a test
+    # (an open handle that keeps the runner alive, a stalled install or pack step). This
+    # ceiling makes any such hang fail the job instead of holding it for GitHub's 6-hour default.
+    timeout-minutes: 30
     strategy:
       matrix:
         node-version: [20.x, 22.x]

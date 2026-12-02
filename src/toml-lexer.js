@@ -23,11 +23,6 @@ export function decodeTomlQuotedKey(raw) {
 }
 
 
-const HOOK_STATE_HEADER = /^\s*\[hooks\.state\.((?:"(?:[^"\\]|\\.)*")|(?:'[^']*'))\]\s*(?:#.*)?$/;
-
-const HOOK_STATE_KEY = /^(.*):([a-z][a-z0-9_]*):(\d+):(\d+)$/;
-
-
 function basicQuoteEscaped(line, index) {
   let slashes = 0;
   for (let cursor = index - 1; cursor >= 0 && line[cursor] === "\\"; cursor--) slashes++;

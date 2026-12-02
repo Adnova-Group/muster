@@ -574,6 +574,18 @@ async function pinnedDirectoryNames(root, abs, rel) {
   return names.sort(utf8Sort);
 }
 
+// An entry named by the directory listing can vanish before it is examined. That is the same
+// fail-closed outcome as a changed directory identity, so it gets the same error, not a raw ENOENT.
+async function walkedEntry(prefix, examine) {
+  try { return await examine(); }
+  catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") {
+      throw new Error(`repository directory changed: ${prefix || "."}`);
+    }
+    throw error;
+  }
+}
+
 async function pinnedFingerprintDirectoryNames(root, abs, rel) {
   const names = [];
   let totalBytes = 0;
@@ -595,7 +607,7 @@ async function* filesystemRelevantPaths(root, abs = root, prefix = "", work = wa
   const children = await forEachBounded(work, names, async (name) => {
     const rel = prefix ? `${prefix}/${name}` : name;
     const path = join(abs, name);
-    const info = await lstat(path);
+    const info = await walkedEntry(prefix, () => lstat(path));
     const descend = info.isDirectory() && !(await realGitMarker(path));
     return { descend, key: descend ? `${rel}/` : rel, path, rel };
   });
@@ -644,7 +656,7 @@ async function snapshotDirectory(root, abs, prefix, work) {
   }, () => forEachBounded(work, names, async (name) => {
     const rel = prefix ? `${prefix}/${name}` : name;
     const path = join(abs, name);
-    const info = await lstat(path);
+    const info = await walkedEntry(prefix, () => lstat(path));
     if (info.isDirectory()) {
       if (!(await realGitMarker(path))) {
         work.snapshotBytes += Buffer.byteLength(rel) + 128;
@@ -654,7 +666,7 @@ async function snapshotDirectory(root, abs, prefix, work) {
         directories.push({ path, rel });
       }
     } else if (info.isSymbolicLink()) {
-      const target = await readlink(path, { encoding: "buffer" });
+      const target = await walkedEntry(prefix, () => readlink(path, { encoding: "buffer" }));
       if (target.length > activeLimits.symlinkBytes) throw new Error("repository symlink target limit exceeded");
     } else if (!info.isFile()) {
       throw new Error(`unsupported repository entry type: ${rel}`);

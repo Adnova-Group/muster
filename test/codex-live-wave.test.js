@@ -106,7 +106,7 @@ if (payload.probeTmpPaths) {
   fs.writeFileSync(cwd + "/tmp-isolation.json", JSON.stringify(observations));
 }
 if (payload.outputBytes) process.stdout.write("x".repeat(payload.outputBytes) + "\\n");
-setTimeout(() => {
+const finish = () => {
   if (payload.swapGitTarget && payload.swapGitSource) fs.copyFileSync(payload.swapGitSource, payload.swapGitTarget);
   if (payload.dirtyTarget) fs.writeFileSync(payload.dirtyTarget, "planted-after-admission\\n");
   if (payload.commitDiscoveryPath) {
@@ -136,7 +136,20 @@ setTimeout(() => {
   if (!payload.omitTurn) process.stdout.write(JSON.stringify({type:"turn.completed",usage:{input_tokens:7,output_tokens:3}}) + "\\n");
   if (payload.fatal) process.exitCode = 1;
   fs.appendFileSync(${JSON.stringify(launches)}, "worker-end:" + worker + "\\n");
-}, payload.delayMs);
+};
+// awaitStarts makes overlap a fact rather than a race: the worker holds until every named worker
+// has logged its start (bounded at 10 s, so a serial launch still ends and fails the assertion).
+if (Array.isArray(payload.awaitStarts)) {
+  const deadline = Date.now() + 10000;
+  const poll = () => {
+    const seen = fs.readFileSync(${JSON.stringify(launches)}, "utf8");
+    if (payload.awaitStarts.every(name => seen.includes("worker-start:" + name + "\\n")) || Date.now() > deadline) setTimeout(finish, payload.delayMs);
+    else setTimeout(poll, 10);
+  };
+  poll();
+} else {
+  setTimeout(finish, payload.delayMs);
+}
 `);
   await chmod(codex, 0o755);
   return { root, runtimeRoot, repo, baseSha, worktreeA, worktreeB, launches, codex };
@@ -518,8 +531,14 @@ test("runCodexWave rejects symlink-equivalent duplicate worktrees before Codex e
 
 test("runCodexWave keeps two concurrent conflicting writers isolated in registered worktrees", async t => {
   const fixture = await waveFixture(t);
+  // A fixed worker delay only overlaps the writers when the second launch lands within it, which a
+  // loaded CI runner does not guarantee; each worker instead waits until both have started.
+  const overlapping = (id, cwd) => ({
+    ...member(id, cwd),
+    prompt: JSON.stringify({ value: basename(cwd), delayMs: 20, awaitStarts: ["member-a", "member-b"] }),
+  });
   const result = await runCodexWave({
-    members: [member("a", fixture.worktreeA), member("b", fixture.worktreeB)],
+    members: [overlapping("a", fixture.worktreeA), overlapping("b", fixture.worktreeB)],
     codexCommand: fixture.codex,
     repositoryRoot: fixture.repo,
     baseSha: fixture.baseSha,
